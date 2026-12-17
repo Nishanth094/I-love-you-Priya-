@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For Priya</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d0a1a;color:#ffe9e4;font-family:Georgia,"Times New Roman",serif}
+  canvas{display:block}
+  .t{position:fixed;left:0;right:0;text-align:center;pointer-events:none;padding:0 16px}
+  #head{top:max(24px,env(safe-area-inset-top));font-style:italic;font-size:clamp(28px,8vw,48px)}
+  #foot{bottom:max(24px,env(safe-area-inset-bottom));font-size:15px;line-height:1.7}
+  #line{font-size:22px;min-height:1.7em;color:#ffb3bd}
+</style>
+</head>
+<body>
+<div class="t" id="head">For Priya</div>
+<div class="t" id="foot"><div id="line"></div><span id="num">0</span> times “I love you”<br>Tap to bloom again</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// Edit these to change the words
+const PHRASES = [
+ "I love you Priya","प्रिया, मैं तुमसे प्यार करता हूँ","ప్రియా, నేను నిన్ను ప్రేమిస్తున్నాను",
+ "ப்ரியா, நான் உன்னைக் காதலிக்கிறேன்","ಪ್ರಿಯಾ, ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ","പ്രിയ, ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു",
+ "प्रिया, माझं तुझ्यावर प्रेम आहे","প্রিয়া, আমি তোমাকে ভালোবাসি","પ્રિયા, હું તને પ્રેમ કરું છું",
+ "ਪ੍ਰਿਆ, ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ","پریا، میں تم سے پیار کرتا ہوں","प्रिया, म तिमीलाई माया गर्छु",
+ "Je t'aime Priya","Te amo Priya","Ti amo Priya","Eu te amo Priya","Ich liebe dich Priya",
+ "Ik hou van je Priya","Jag älskar dig Priya","Jeg elsker deg Priya","Jeg elsker dig Priya",
+ "Rakastan sinua Priya","Kocham cię Priya","Miluji tě Priya","Szeretlek Priya","Te iubesc Priya",
+ "Σ' αγαπώ Priya","Я тебя люблю, Прия","Я тебе кохаю, Прія","Seni seviyorum Priya",
+ "أحبك يا بريا","دوستت دارم پریا","אני אוהב אותך פריה","愛してる プリヤ","사랑해 프리야",
+ "我爱你 Priya","ฉันรักคุณ Priya","Anh yêu em Priya","Aku cinta kamu Priya","Mahal kita Priya",
+ "Nakupenda Priya","Ngiyakuthanda Priya","Rwy'n dy garu di Priya","Mo ghrá thú Priya","Mi amas vin Priya"
+];
+const TOTAL = 22000;
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42,1,0.05,100);
+
+// One texture holding every phrase
+const cv = document.createElement('canvas'); cv.width = cv.height = 2048;
+const g = cv.getContext('2d');
+g.font = '600 46px sans-serif'; g.fillStyle = '#fff'; g.textBaseline = 'middle';
+const cells = PHRASES.map((p,i)=>{
+  const x=(i%2)*1024, y=Math.floor(i/2)*64;
+  g.fillText(p,x+4,y+32,1014);
+  return {x,y,w:Math.min(g.measureText(p).width+10,1024)};
+});
+const tex = new THREE.CanvasTexture(cv);
+tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const pos=[], start=[], uv=[], col=[], delay=[], index=[];
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+let n=0;
+function addWord(c,dir,side,color,d){
+  const cell=cells[n%cells.length], H=0.04, W=H*cell.w/64;
+  const a=Math.random()*6.283, r=5+Math.random()*9;
+  const from=V(Math.cos(a)*r,(Math.random()-.5)*12,Math.sin(a)*r);
+  [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([i,j])=>{
+    const p=c.clone().addScaledVector(dir,i*W/2).addScaledVector(side,j*H/2);
+    pos.push(p.x,p.y,p.z);
+    start.push(from.x+i*W,from.y+j*H/2,from.z);
+    uv.push((cell.x+(i>0?cell.w:0))/2048, 1-(cell.y+(j>0?0:64))/2048);
+    col.push(color.r,color.g,color.b);
+    delay.push(d);
+  });
+  const k=n*4; index.push(k,k+1,k+2,k,k+2,k+3); n++;
+}
+
+// A surface is a function (u: base to tip, v: edge to edge) -> point
+function cover(f,count,colorAt,d){
+  for(let i=0;i<count;i++){
+    const u=Math.pow(Math.random(),.7), v=Math.random()*2-1;
+    const p=f(u,v);
+    const dir=f(u+.01,v).sub(p).normalize();
+    const side=f(u,v+.01).sub(p).normalize();
+    addWord(p,dir,side,colorAt(u,v),d+Math.random()*.15);
+  }
+}
+function petal(angle,len,lift,y0){
+  return (u,v)=>{
+    const w=len*.62*Math.pow(Math.max(0,Math.sin(Math.PI*Math.min(u*.8+.06,1))),.6);
+    const out=len*u*Math.cos(lift), side=v*w;
+    const y=y0+len*u*Math.sin(lift)+.35*v*v*w-.3*len*Math.pow(u,4)*Math.cos(lift)+.03*Math.sin(v*7)*u;
+    return V(Math.cos(angle)*out-Math.sin(angle)*side, y, Math.sin(angle)*out+Math.cos(angle)*side);
+  };
+}
+
+// Flower head: [petals, length, lift, height, words]
+const rings=[[3,.75,1.38,.28,1800],[4,1.0,1.18,.18,2800],[5,1.3,.9,.08,3800],[6,1.65,.58,0,4800],[7,1.95,.25,-.08,5800]];
+const deep=new THREE.Color('#7d0b35'), rose=new THREE.Color('#ee3f68'), blush=new THREE.Color('#ffc4bd');
+rings.forEach(([petals,len,lift,y,total],r)=>{
+  for(let k=0;k<petals;k++){
+    const count=Math.floor(total/petals)+(k<total%petals?1:0);
+    cover(petal(k*6.283/petals+r*.7,len,lift,y),count,(u,v)=>{
+      const c=deep.clone().lerp(rose,Math.min(1,u*1.2));
+      if(u>.86||Math.abs(v)>.9) c.lerp(blush,.75);
+      return c;
+    },r*.12);
+  }
+});
+// Stem and two leaves
+const leaf=new THREE.Color('#3f9d78'), leafTip=new THREE.Color('#a8e6b8');
+const green=u=>leaf.clone().lerp(leafTip,u*.6);
+cover((u,v)=>V(.12*Math.sin(u*2.5)+.07*Math.cos(v*3.14), -u*3.6, .07*Math.sin(v*3.14)),1400,()=>leaf,0);
+[[0.4,-2.3],[3.5,-1.6]].forEach(([a,y])=>cover(petal(a,1.3,.45,y),800,green,.05));
+
+const geo=new THREE.BufferGeometry();
+[['position',pos,3],['start',start,3],['uv',uv,2],['color',col,3],['delay',delay,1]]
+  .forEach(([k,a,s])=>geo.setAttribute(k,new THREE.Float32BufferAttribute(a,s)));
+geo.setIndex(index);
+
+const mat=new THREE.ShaderMaterial({
+  uniforms:{map:{value:tex},time:{value:0}},
+  vertexColors:true, side:THREE.DoubleSide,
+  vertexShader:`
+    attribute vec3 start; attribute float delay; uniform float time;
+    varying vec2 vUv; varying vec3 vColor;
+    void main(){
+      float t=clamp((time-delay*5.0)/3.0,0.0,1.0);
+      float e=1.0-pow(1.0-t,3.0);
+      vec3 p=mix(start,position,e);
+      float s=(1.0-e)*3.0; p.xz=mat2(cos(s),-sin(s),sin(s),cos(s))*p.xz;
+      vUv=uv; vColor=color;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
+    }`,
+  fragmentShader:`
+    uniform sampler2D map; varying vec2 vUv; varying vec3 vColor;
+    void main(){
+      float a=texture2D(map,vUv).a;
+      // faint fill behind the letters keeps petals solid
+      vec3 c=mix(vColor*0.32,vColor*1.2,a);
+      gl_FragColor=vec4(c,1.0);
+    }`
+});
+const mesh=new THREE.Mesh(geo,mat); mesh.frustumCulled=false; scene.add(mesh);
+
+function resize(){
+  renderer.setSize(innerWidth,innerHeight);
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize); resize();
+
+let t0=performance.now();
+addEventListener('pointerdown',()=>t0=performance.now());
+const smooth=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const num=document.getElementById('num'), line=document.getElementById('line');
+
+function frame(now){
+  const t=(now-t0)/1000;
+  mat.uniforms.time.value=t;
+  num.textContent=Math.floor(TOTAL*Math.min(1,t/6)).toLocaleString('en-IN');
+  line.textContent=PHRASES[Math.floor(t/.7)%PHRASES.length];
+  // Orbit, fly close to read the words, then pull back (loops every 12s)
+  const c=Math.max(0,t-6)%12, zoom=smooth(1,4,c)-smooth(7,10,c);
+  const fit=Math.max(1,.8/camera.aspect);
+  const dist=(8.5*fit)*(1-zoom)+2.4*zoom;
+  const a=t*.25, h=.75+.2*zoom;
+  camera.position.set(Math.sin(a)*Math.cos(h)*dist, Math.sin(h)*dist, Math.cos(a)*Math.cos(h)*dist);
+  camera.lookAt(0,-.7*(1-zoom)+.4*zoom,0);
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
